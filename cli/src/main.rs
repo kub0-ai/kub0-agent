@@ -1,7 +1,8 @@
-//! `kub0`: the kub0 endpoint CLI. One unprivileged binary that talks to the
-//! running `kub0d` over its socket; it never carries a capability and
+//! `kub0`: endpoint commands talk to the
+//! running `kub0d` over its socket. The CLI never carries a capability and
 //! never runs the helper itself. The daemon decides what the caller may do
 //! (`daemon/src/control.rs`) and runs the privileged half as root.
+//! Platform commands return before the daemon connection and elevation paths.
 
 mod args;
 mod carry;
@@ -10,6 +11,7 @@ mod doctor;
 mod elevate;
 mod install;
 mod paths;
+mod platform;
 #[path = "../../daemon/src/rename.rs"]
 mod rename;
 mod render;
@@ -254,7 +256,7 @@ fn request_for(command: &Command, timeout: Duration) -> (&'static str, Map<Strin
             m.insert("hours".into(), json!(hours));
             "brief"
         }
-        Command::Help | Command::HelpTopic(_) | Command::Doctor | Command::Install(_) | Command::Version => unreachable!(),
+        Command::Help | Command::HelpTopic(_) | Command::Doctor | Command::Install(_) | Command::Platform(_) | Command::Version => unreachable!(),
     };
     (verb, m, timeout)
 }
@@ -271,6 +273,7 @@ fn run(g: Global, command: Command, argv: &[String]) -> i32 {
         }
         Command::Doctor => return doctor::run(g.json),
         Command::Install(opts) => return install::run(&opts),
+        Command::Platform(action) => return platform::run(action, &g),
         Command::Version => {
             println!("kub0 {VERSION}");
             if let Ok(c) = connect(&Global { timeout: Duration::from_secs(3), ..g.clone() }, "status", false) {
@@ -872,7 +875,7 @@ fn render(command: &Command, r: &Value, hello: &client::Hello) -> String {
                 kv(&rows)
             }
         }
-        Command::Help | Command::HelpTopic(_) | Command::Doctor | Command::Install(_) | Command::Version => {
+        Command::Help | Command::HelpTopic(_) | Command::Doctor | Command::Install(_) | Command::Platform(_) | Command::Version => {
             let _ = hello;
             String::new()
         }

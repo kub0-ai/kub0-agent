@@ -81,6 +81,7 @@ pub enum Command {
     Version,
     Doctor,
     Install(InstallOpts),
+    Platform(crate::platform::Action),
     Help,
 }
 
@@ -99,17 +100,25 @@ pub enum HistoryFormat {
 }
 
 pub const USAGE: &str = "\
-kub0, the kub0 endpoint CLI (talks to the running kub0d over its socket)
+kub0, the Linux endpoint and platform CLI
 
 usage: kub0 [--socket PATH | --system | --user] [--json] [--timeout SECS] <command> [args]
 
-account
+platform (no daemon required)
+  cluster install --context NAME --installer FILE [--deploy]
+                                               preview Hunt with a reviewed installer, or explicitly deploy
+  cluster verify --context NAME                check probe readiness with kubectl
+  org members [--open]                         get the members page or open it in your browser
+  org switch [--open]                          choose an organization in the dashboard
+  assay lookup HASH                            look up a public sample by MD5, SHA-1 or SHA-256
+
+endpoint account
   login [--server-url URL] [--auth-url URL]   device-code login; the daemon keeps the token (root)
   logout                                       remove this daemon's account (root)
   whoami                                       who this daemon is logged in as
   status                                       daemon, account, org rules and exec gate on one screen
 
-org
+endpoint organization
   rules                                        the org deny list and network policies this endpoint holds
   endpoints                                    every endpoint in the org, as the last heartbeat saw them
   sync                                         re-apply the org's block rules now
@@ -169,7 +178,7 @@ system daemon a group member may read and raise protection; a command marked
 host enforces, or blocks addresses for the whole host: `sudo kub0 …`.
 Blocking, the exec gate, sync and share are the system daemon's
 (`sudo kub0 install`); a daemon the panel started for itself says so.
-Exit 0 ok, 1 refused by the daemon, 2 usage, 3 no daemon.
+Exit 0 ok, 1 operation failed or refused, 2 usage, 3 no daemon.
 ";
 
 /// Watch rules are alerts: what they are and whose they are.
@@ -213,6 +222,9 @@ pub fn help_topic(verb: &str) -> Option<&'static str> {
     match verb {
         "watch" | "watches" => Some(WATCH_HELP),
         "tag" => Some(TAG_HELP),
+        "cluster" => Some(crate::platform::CLUSTER_HELP),
+        "org" => Some(crate::platform::ORG_HELP),
+        "assay" => Some(crate::platform::ASSAY_HELP),
         _ => None,
     }
 }
@@ -322,7 +334,7 @@ pub fn parse(argv: &[String]) -> Result<(Global, Command), String> {
             "--json" => g.json = true,
             "--timeout" => {
                 let v = take(argv, &mut i, a)?;
-                let secs: u64 = v.parse().map_err(|_| format!("--timeout {v}: not a number of seconds"))?;
+                let secs: u64 = v.parse().map_err(|_| "--timeout needs a number of seconds")?;
                 g.timeout = Duration::from_secs(secs.max(1));
             }
             "-h" | "--help" => help = true,
@@ -355,6 +367,7 @@ pub fn parse(argv: &[String]) -> Result<(Global, Command), String> {
         Ok(s)
     };
     let cmd = match verb {
+        "cluster" | "org" | "assay" => Command::Platform(crate::platform::parse(verb, rest, &g)?),
         "status" => no_args(Command::Status)?,
         "whoami" => no_args(Command::Whoami)?,
         "logout" => no_args(Command::Logout)?,

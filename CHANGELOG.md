@@ -5,6 +5,10 @@ from the private repository this was developed in before it was published.
 
 ## Unreleased
 
+- The same Linux CLI now works without a daemon for Hunt deployment previews
+  and rollout checks, dashboard organization links and public Assay hash lookups.
+  `kub0 cluster install` requires a reviewed local installer and a named
+  context. Only `--deploy` requests cluster changes.
 - **Install kub0** installs 0.5.2. The panel now carries the digests of the
   two 0.5.2 tarballs, taken from downloads whose build provenance for the
   0.5.2 tag verified. Between the tag and this change the button downloaded

@@ -12,10 +12,11 @@ on which engine answered the question. Several sources normalise into one flow
 schema and one UI: read what another firewall already decided, sample live
 sockets, or opt into kernel connect/UDP attempt capture.
 
-**Status: v0.5.2, early.** It works with no account, and then nothing leaves
-the machine that was not already leaving. kub0 accounts are not open to the
-public yet; what a connected account sends is listed under
-[Connecting to kub0](#connecting-to-kub0).
+**Status: v0.5.2, early.** Local monitoring works without an account.
+[Endpoint enrollment](#connecting-to-kub0) requires a provisioned organization.
+For a dashboard account, Kubernetes or Assay, start with the
+[platform setup guide](https://kub0.ai/get-started).
+See [the CLI](#the-kub0-cli) for the commands available in this source tree.
 
 The project was called *vallum* until 0.4.5. Everything you type or see is
 `kub0`. A few names that are not typed still say vallum, and you will meet
@@ -78,8 +79,8 @@ remote endpoint for `connect()`ed sockets, so most QUIC/HTTP-3 is invisible or
 listed as `UDP (unresolved)` and never drawn as an arc. Optional capture observes
 unconnected UDP destinations in the caller's user slice; applications moved
 into kub0's block scopes (`vallum.slice`) are outside that subtree until restored. Reverse DNS is off
-by default. Without a kub0 account nothing leaves the machine except the traffic
-that was already leaving. With one, the heartbeat carries exactly what the
+by default. Local monitoring sends no heartbeat until you connect an account.
+With one, the heartbeat carries exactly what the
 *Connecting to kub0* section lists, which includes up to 32 matched destination
 addresses per org policy rule; connection rows, history, local rules, exec-gate
 events and paths never do.
@@ -437,9 +438,74 @@ for every other place the shell contract was inferred rather than documented.
 
 ## The `kub0` CLI
 
-`kub0` is the command line for everything the panel does and for the hosts
-that have no panel: a server, a VM, a desktop that is not Omarchy. It is one
-unprivileged binary that talks to the running `kub0d` over its socket. It
+One Linux binary serves both hosts and platform users.
+[Install or update the CLI](https://kub0.ai/get-started#cli) for your system.
+
+### Platform commands (unreleased)
+
+These commands are in source and are **not included in v0.5.2**. With the
+repository checked out, run the following from its root in a fresh shell.
+No daemon, panel or `sudo` is required.
+
+```sh
+cargo build --release --locked -p kub0
+export PATH="$PWD/target/release:$PATH"
+kub0 cluster --help
+kub0 org --help
+kub0 assay --help
+```
+
+**Kubernetes.** Read the [Hunt prerequisites](https://kub0.ai/get-started#kubernetes).
+Download the installer to a new directory and inspect it before running it.
+The CLI checks the installer format to reject versions that ignore preview
+mode. This check cannot authenticate a script. Use only a trusted copy.
+
+```sh
+cd "$(mktemp -d)"
+curl --fail --silent --show-error https://kub0.ai/install --output install-hunt.sh
+less ./install-hunt.sh
+context="$(kubectl config current-context)"
+printf 'Check the target cluster context: %s\n' "$context"
+kub0 cluster install --context "$context" --installer ./install-hunt.sh
+```
+
+The default runs Bash in `--plan` mode. Confirm the target context, namespace,
+permissions and destination organization before opting in to changes. The
+installer uses Python 3, curl and its own device authorization. It may ask you
+to sign in if you have no configuration in `~/.kub0/config`.
+
+```sh
+kub0 cluster install --context "$context" --installer ./install-hunt.sh --deploy
+kub0 cluster verify --context "$context" --json
+```
+
+Verification reads the `security/vigiles-probe` DaemonSet once using
+`kubectl`. Exit 1 means the read failed or rollout is incomplete. Check again
+after the update settles. To confirm ingestion, find the first event for
+that cluster in the intended organization in [Hunt](https://app.kub0.ai/dashboard/hunt).
+For cluster updates and removal, follow the instructions for your original
+[installation method](https://kub0.ai/get-started#kubernetes).
+
+**Organization settings.** `kub0 org members` and `kub0 org switch` print
+links. Add `--open` to launch your browser with `xdg-open`. Sign in, verify
+the active organization and complete the action in Settings. Access depends
+on your memberships and role. A successful command only delivers the link.
+Endpoint enrollment stays unchanged. Check a host separately with
+`kub0 whoami` and `kub0 status`.
+
+**Assay.** Only look up digests you can disclose to the public API.
+`kub0 assay lookup` uses `curl` to send an MD5, SHA-1 or SHA-256 digest.
+It reads a public report without uploading a file or submitting an analysis.
+This example uses the SHA-256 of an empty file. A missing report exits 1.
+
+```sh
+kub0 assay lookup e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 --json
+```
+
+### Linux endpoint commands
+
+A server, VM or desktop can use the same CLI as the panel. For endpoint
+operations the CLI talks to the running `kub0d` over its socket. It
 never carries a capability and never runs the helper; the daemon decides what
 the caller may do and runs the privileged half itself, as root, through the
 same `kub0-block` the panel uses.
@@ -560,8 +626,8 @@ reader most needs (system services, other accounts' traffic) are exactly the
 ones a "mine" default would hide. `kub0 apps --blocked` asks the system
 daemon's `blocks` as well, since what is blocked is the helper's to say.
 
-**Which daemon a command reaches.** One: system first, as above, for every
-command. Until 0.5 watch rules went to the user daemon first and a tag to
+**Which daemon an endpoint command reaches.** The system daemon takes priority.
+Until 0.5 watch rules went to the user daemon first and a tag to
 both, because the panel read the user daemon; the panel now reads the system
 daemon, so `kub0 watches`, `kub0 watch add|rm` and `kub0 tag` see and change
 the same list the panel shows. On the system daemon everyone in the `kub0`
@@ -571,7 +637,7 @@ and a rule added with `sudo kub0 watch add` belongs to whoever ran sudo.
 The one exception is a panel with capture switched on: it runs a daemon of its
 own, shows that daemon's rows and keeps its watch rules and names there;
 `kub0 --user watches` and `kub0 --user tag` reach that one. `--system`,
-`--user` and `--socket PATH` still send any command to that one daemon.
+`--user` and `--socket PATH` select the daemon for endpoint requests.
 `kub0 tag <network> --clear` takes a name away. A name given to your own
 daemon while a system daemon is installed stays on this machine, and `kub0`
 says so: the org gets names from the system daemon. With nobody listening on
@@ -630,9 +696,12 @@ without systemd installs the binaries and prints the `kub0d --system` line
 to run from your init rather than guessing. OpenRC and runit units are not
 shipped.
 
-A bare Linux server with no Kubernetes is an endpoint, on the same footing as
-a desktop: it enrols with `kub0 login`, receives the org deny list and network
-policies, and reports on the same heartbeat. It is not the cluster product.
+**Upgrade a Linux endpoint.** Verify and unpack the new release, run
+`sudo ./kub0 install` from the extracted directory and update the panel too
+if installed. Check `kub0 version`, `kub0 doctor`, `kub0 status` and, for an
+enrolled host, `kub0 whoami` and the latest heartbeat. Older installs have
+[additional migration notes](#upgrading-to-05-one-daemon).
+See [Remove](#remove) to retire a host installation.
 
 ## Bandwidth and local history
 
@@ -739,11 +808,11 @@ after ten minutes without a heartbeat. Disconnecting or changing accounts
 clears the inventory. Remote connection history and traffic remain on each
 device; this view reports inventory and heartbeat status.
 
-An account is optional, and accounts are not open to the public yet: this
-section is for orgs that already have one. Without an account, monitoring and
-your own blocks stay local and nothing is sent. With one, the machine enrols
-in your org: it receives the org's deny list and network policies, and sends
-the heartbeat described below.
+Local monitoring and your own blocks work without signing in. To enroll
+a host, confirm with your administrator that your organization has endpoint
+access. Signing in to the dashboard alone leaves host monitoring local.
+Once enrolled, the host receives the organization's deny list and network
+policies and sends the heartbeat described below.
 
 ```sh
 sudo kub0 login                              # device login through the system daemon (auth default https://kub0.ai)
@@ -1152,6 +1221,11 @@ QML so the map still opens.
 as code is taken, not reconstructed before publication.
 
 ## Remove
+
+These steps apply to the Linux endpoint. If retiring an enrolled system daemon,
+run `sudo kub0 logout` while it is still running to clear the local account.
+The commands below leave local state and history in place. Removing the host
+software leaves your platform account and Kubernetes resources intact.
 
 ```sh
 # only if the system kub0d is installed: it re-applies its org's block rules
